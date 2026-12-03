@@ -16,9 +16,10 @@ const NINETY_DAYS = 90 * 24 * 60 * 60;
  * Redis-backed broker state for the shared swarm Redis. Keys are namespaced by the
  * issuer host so one Redis serves every connector without collision. Pending auth
  * and authorization codes are short-lived; refresh tokens cannot outlive the
- * original authorization deadline (one hour for newly issued grants); DCR
- * client registrations expire after 90 days. No upstream (Entra) tokens or wiki
- * credentials are ever stored — only broker session state, all with TTLs.
+ * original authorization deadline (one hour by default, configurable with
+ * OAUTH_SESSION_TTL_SECONDS); DCR client registrations expire after 90 days.
+ * No upstream (Entra) tokens or wiki credentials are ever stored — only broker
+ * session state, all with TTLs.
  */
 export class RedisTokenStore implements TokenStore {
   /** @param keyPrefix issuer host, e.g. "mediawiki-mcp.example.com" */

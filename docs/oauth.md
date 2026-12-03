@@ -202,7 +202,9 @@ A writer also needs a bot account that can perform the requested edit on the wik
   [the setting reference](configuration.md#oauth-settings)). A longer value
   means a user whose Writer role is removed, or whose account is disabled,
   keeps access until their current sign-in expires: the role is read at
-  sign-in and not rechecked when the sign-in is refreshed.
+  sign-in and not rechecked when the sign-in is refreshed. A longer value
+  also lengthens the time a stolen refresh token could be used before the
+  sign-in expires.
 - Wiki-management tools are unavailable in OAuth mode. Configure the farm on the
   server and pass `wiki` in tool calls to choose a wiki.
 - A change of user, OAuth client, or write permission requires a new MCP session.

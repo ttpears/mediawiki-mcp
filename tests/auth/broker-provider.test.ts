@@ -151,16 +151,28 @@ describe('BrokerOAuthProvider: configurable session TTL', () => {
     const eightHoursMs = 8 * 60 * 60 * 1000;
     const { provider, store, issued } = await signIn(eightHoursMs);
 
+    // 7h59m: still within the 8-hour TTL — fails under the old fixed one-hour deadline.
+    vi.setSystemTime(start + 7 * 60 * 60 * 1000 + 59 * 60 * 1000);
+    const rotated = await provider.exchangeRefreshToken(CLIENT, issued.refresh_token!);
+    expect(rotated.refresh_token).toBeTruthy();
+
     vi.setSystemTime(start + eightHoursMs + 1);
-    await expect(provider.exchangeRefreshToken(CLIENT, issued.refresh_token!)).rejects.toThrow();
-    expect(await store.peekRefresh(issued.refresh_token!)).toBeUndefined();
+    await expect(provider.exchangeRefreshToken(CLIENT, rotated.refresh_token!)).rejects.toThrow();
+    expect(await store.peekRefresh(rotated.refresh_token!)).toBeUndefined();
   });
 
   it('access tokens issued under an 8-hour TTL still expire in at most 3600 seconds', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
+    const start = Date.now();
     const eightHoursMs = 8 * 60 * 60 * 1000;
-    const { issued } = await signIn(eightHoursMs);
+    const { provider, issued } = await signIn(eightHoursMs);
     expect(issued.expires_in).toBeLessThanOrEqual(3600);
+
+    // 5 hours later: only reachable at all if the 8-hour TTL actually applies.
+    vi.setSystemTime(start + 5 * 60 * 60 * 1000);
+    const rotated = await provider.exchangeRefreshToken(CLIENT, issued.refresh_token!);
+    expect(rotated.expires_in).toBeGreaterThan(0);
+    expect(rotated.expires_in).toBeLessThanOrEqual(3600);
   });
 
   it('an access token issued with less than 3600s of authorization left expires no later than the deadline', async () => {
