@@ -121,6 +121,12 @@ tradeoff.
 OAUTH_SESSION_TTL_SECONDS=28800
 ```
 
+Changing the value affects new sign-ins only: each sign-in keeps the deadline
+it was issued with, so lowering the value does not cut short a sign-in that
+already exists, and raising it does not extend one. Access tokens still expire
+after at most one hour whatever this value is; the client renews them with the
+refresh token until the sign-in deadline.
+
 ## 3. Start the server and Redis
 
 A single-host example, with a reverse proxy on the same host:

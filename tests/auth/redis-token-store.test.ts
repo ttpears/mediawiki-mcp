@@ -79,7 +79,7 @@ describe('RedisTokenStore', () => {
     expect(await store.peekRefresh('rt')).toBeUndefined();
   });
 
-  it('follows a configured session TTL longer than one hour (e.g. an 8-hour deadline), not a hardcoded one', async () => {
+  it('derives the Redis TTL from authExpiresAt when the deadline is more than one hour away', async () => {
     const { redis, ttls } = fakeRedis();
     const store = new RedisTokenStore(redis, PREFIX);
     const eightHoursSeconds = 8 * 60 * 60;
