@@ -38,6 +38,9 @@ export interface OAuthConfig {
   serviceRole?: string;
   /** Client ids allowed to call with an app-only token (OAUTH_SERVICE_APP_IDS, comma-separated). */
   serviceAppIds: string[];
+  /** How long an Entra sign-in lasts, including every refresh rotation (OAUTH_SESSION_TTL_SECONDS,
+   *  in ms here). Unset or empty defaults to one hour (3600 seconds). */
+  sessionTtlMs: number;
 }
 
 export function isOAuthMode(env: Record<string, string | undefined>): boolean {
@@ -50,6 +53,27 @@ function required(env: Record<string, string | undefined>, name: string): string
     throw new Error(`Missing required env: ${name}`);
   }
   return value.trim();
+}
+
+const DEFAULT_SESSION_TTL_SECONDS = 3600;
+const MIN_SESSION_TTL_SECONDS = 300;
+const MAX_SESSION_TTL_SECONDS = 604800; // 7 days; stays under the 31-day Redis refresh-token TTL cap
+
+/** Parses OAUTH_SESSION_TTL_SECONDS. Unset/empty defaults; anything else must be a bare whole
+ *  number of seconds in range, or the server fails at startup rather than silently falling back. */
+function parseSessionTtlSeconds(env: Record<string, string | undefined>): number {
+  const raw = env.OAUTH_SESSION_TTL_SECONDS;
+  if (raw === undefined || raw === '') {
+    return DEFAULT_SESSION_TTL_SECONDS;
+  }
+  const inRange = /^\d+$/.test(raw) && Number(raw) >= MIN_SESSION_TTL_SECONDS && Number(raw) <= MAX_SESSION_TTL_SECONDS;
+  if (!inRange) {
+    throw new Error(
+      `OAUTH_SESSION_TTL_SECONDS must be a whole number of seconds between ${MIN_SESSION_TTL_SECONDS} ` +
+        `and ${MAX_SESSION_TTL_SECONDS}, got "${raw}"`
+    );
+  }
+  return Number(raw);
 }
 
 export function loadOAuthConfig(env: Record<string, string | undefined>): OAuthConfig {
@@ -78,6 +102,8 @@ export function loadOAuthConfig(env: Record<string, string | undefined>): OAuthC
     throw new Error('OAUTH_SERVICE_ROLE and OAUTH_SERVICE_APP_IDS must be set together');
   }
 
+  const sessionTtlMs = parseSessionTtlSeconds(env) * 1000;
+
   return {
     publicUrl,
     issuerHost,
@@ -92,5 +118,6 @@ export function loadOAuthConfig(env: Record<string, string | undefined>): OAuthC
     scopesSupported: ['mediawiki'],
     serviceRole,
     serviceAppIds,
+    sessionTtlMs,
   };
 }

@@ -61,3 +61,45 @@ describe('loadOAuthConfig', () => {
     expect(() => loadOAuthConfig(env)).toThrow('OAUTH_CLIENT_ID');
   });
 });
+
+describe('loadOAuthConfig: OAUTH_SESSION_TTL_SECONDS', () => {
+  it('defaults to 3600 seconds (one hour, in ms) when unset', () => {
+    const env = validEnv();
+    delete env.OAUTH_SESSION_TTL_SECONDS;
+    expect(loadOAuthConfig(env).sessionTtlMs).toBe(3600_000);
+  });
+
+  it('defaults to 3600 seconds when the value is an empty string', () => {
+    const env = validEnv();
+    env.OAUTH_SESSION_TTL_SECONDS = '';
+    expect(loadOAuthConfig(env).sessionTtlMs).toBe(3600_000);
+  });
+
+  it('uses a valid configured value', () => {
+    const env = validEnv();
+    env.OAUTH_SESSION_TTL_SECONDS = '28800';
+    expect(loadOAuthConfig(env).sessionTtlMs).toBe(28_800_000);
+  });
+
+  it.each(['300', '604800'])('accepts the boundary value %s', (value) => {
+    const env = validEnv();
+    env.OAUTH_SESSION_TTL_SECONDS = value;
+    expect(loadOAuthConfig(env).sessionTtlMs).toBe(Number(value) * 1000);
+  });
+
+  it.each([
+    ['299', 'just under the minimum'],
+    ['604801', 'just over the maximum'],
+    ['abc', 'non-numeric'],
+    ['1.5', 'a decimal'],
+    ['0', 'zero'],
+    ['-60', 'negative'],
+    [' 300', 'leading whitespace'],
+    ['300 ', 'trailing whitespace'],
+    ['8h', 'a unit suffix'],
+  ])('rejects "%s" (%s) naming the variable', (value) => {
+    const env = validEnv();
+    env.OAUTH_SESSION_TTL_SECONDS = value;
+    expect(() => loadOAuthConfig(env)).toThrow('OAUTH_SESSION_TTL_SECONDS');
+  });
+});
