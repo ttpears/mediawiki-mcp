@@ -175,4 +175,28 @@ describe('BrokerOAuthProvider: configurable session TTL', () => {
     expect(rotated.expires_in).toBeGreaterThan(0);
     expect(rotated.expires_in).toBeLessThanOrEqual(1800);
   });
+
+  it('with the new 600-second minimum, an authorization code can still be exchanged nine minutes after the callback, and is rejected ten minutes and one millisecond after', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { provider, entra } = makeProvider(['Writer'], new InMemoryTokenStore(), 600_000);
+    const redirect = vi.fn();
+    const start = Date.now();
+
+    await provider.authorize(CLIENT, authzParams as never, { redirect } as never);
+    const goodState = (entra.buildAuthorizeUrl as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as string;
+    const goodCallback = await provider.handleUpstreamCallback('entra-code', goodState);
+    const goodCode = new URL(goodCallback.redirectTo).searchParams.get('code')!;
+
+    await provider.authorize(CLIENT, authzParams as never, { redirect } as never);
+    const expiringState = (entra.buildAuthorizeUrl as ReturnType<typeof vi.fn>).mock.calls.at(-1)![0] as string;
+    const expiringCallback = await provider.handleUpstreamCallback('entra-code', expiringState);
+    const expiringCode = new URL(expiringCallback.redirectTo).searchParams.get('code')!;
+
+    vi.setSystemTime(start + 9 * 60 * 1000); // 9 minutes after the callback: still within the 10-minute minimum
+    const issued = await provider.exchangeAuthorizationCode(CLIENT, goodCode);
+    expect(issued.access_token).toBeTruthy();
+
+    vi.setSystemTime(start + 10 * 60 * 1000 + 1); // 10 minutes and 1ms after the callback: past the deadline
+    await expect(provider.exchangeAuthorizationCode(CLIENT, expiringCode)).rejects.toThrow();
+  });
 });

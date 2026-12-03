@@ -112,7 +112,7 @@ for rate limits, not which users are authorized.
 ### Change how long a sign-in lasts (optional)
 
 Authorization lasts one hour by default, including every refresh rotation. Set
-`OAUTH_SESSION_TTL_SECONDS` to a different whole number of seconds (300 to
+`OAUTH_SESSION_TTL_SECONDS` to a different whole number of seconds (600 to
 604800) if your deployment needs a longer window before users must sign in
 again; see [What users should expect](#what-users-should-expect) for the
 tradeoff.
