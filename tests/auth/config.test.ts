@@ -92,11 +92,11 @@ describe('loadOAuthConfig: OAUTH_SESSION_TTL_SECONDS', () => {
     ['300', 'the old minimum'],
     ['604801', 'just over the maximum'],
     ['abc', 'non-numeric'],
-    ['1.5', 'a decimal'],
+    ['600.5', 'a decimal'],
     ['0', 'zero'],
     ['-60', 'negative'],
-    [' 300', 'leading whitespace'],
-    ['300 ', 'trailing whitespace'],
+    [' 600', 'leading whitespace'],
+    ['600 ', 'trailing whitespace'],
     ['8h', 'a unit suffix'],
   ])('rejects "%s" (%s) naming the variable', (value) => {
     const env = validEnv();
