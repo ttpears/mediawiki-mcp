@@ -100,6 +100,18 @@ and sends it as the bearer token. It must carry the role, and its client ID must
 be on the list. Service callers get read tools only. A user's Entra token is
 never accepted here; users sign in through the broker as before.
 
+### Change how long a sign-in lasts (optional)
+
+Authorization lasts one hour by default, including every refresh rotation. Set
+`OAUTH_SESSION_TTL_SECONDS` to a different whole number of seconds (300 to
+604800) if your deployment needs a longer window before users must sign in
+again; see [What users should expect](#what-users-should-expect) for the
+tradeoff.
+
+```dotenv
+OAUTH_SESSION_TTL_SECONDS=28800
+```
+
 If requests arrive through **one trusted reverse proxy**, also set:
 
 ```dotenv
@@ -185,9 +197,12 @@ A writer also needs a bot account that can perform the requested edit on the wik
 
 ## What users should expect
 
-- Authorization lasts at most **one hour after sign-in**, including refresh
-  rotations. Signing in again rechecks Entra roles; removing a role can take up
-  to the remaining hour to take effect.
+- Authorization lasts at most **one hour after sign-in** by default, including
+  refresh rotations. Set `OAUTH_SESSION_TTL_SECONDS` to change it (see
+  [the setting reference](configuration.md#oauth-settings)). A longer value
+  means a user whose Writer role is removed, or whose account is disabled,
+  keeps access until their current sign-in expires: the role is read at
+  sign-in and not rechecked when the sign-in is refreshed.
 - Wiki-management tools are unavailable in OAuth mode. Configure the farm on the
   server and pass `wiki` in tool calls to choose a wiki.
 - A change of user, OAuth client, or write permission requires a new MCP session.

@@ -4,6 +4,11 @@ All notable changes to this project are documented here. The format is loosely
 based on [Keep a Changelog](https://keepachangelog.com/), and the project follows
 semantic versioning.
 
+## [Unreleased]
+
+### Added
+- Add OAUTH_SESSION_TTL_SECONDS to set how long an Entra sign-in lasts, including refresh rotations. The default stays 3600 (one hour).
+
 ## [2.6.0] - 2026-11-28
 
 ### Added
