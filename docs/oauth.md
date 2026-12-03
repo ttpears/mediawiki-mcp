@@ -100,6 +100,15 @@ and sends it as the bearer token. It must carry the role, and its client ID must
 be on the list. Service callers get read tools only. A user's Entra token is
 never accepted here; users sign in through the broker as before.
 
+If requests arrive through **one trusted reverse proxy**, also set:
+
+```dotenv
+MEDIAWIKI_MCP_TRUST_PROXY=1
+```
+
+Leave this unset for direct connections. It controls forwarded client-IP handling
+for rate limits, not which users are authorized.
+
 ### Change how long a sign-in lasts (optional)
 
 Authorization lasts one hour by default, including every refresh rotation. Set
@@ -111,15 +120,6 @@ tradeoff.
 ```dotenv
 OAUTH_SESSION_TTL_SECONDS=28800
 ```
-
-If requests arrive through **one trusted reverse proxy**, also set:
-
-```dotenv
-MEDIAWIKI_MCP_TRUST_PROXY=1
-```
-
-Leave this unset for direct connections. It controls forwarded client-IP handling
-for rate limits, not which users are authorized.
 
 ## 3. Start the server and Redis
 
