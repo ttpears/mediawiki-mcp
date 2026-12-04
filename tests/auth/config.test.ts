@@ -81,7 +81,7 @@ describe('loadOAuthConfig: OAUTH_SESSION_TTL_SECONDS', () => {
     expect(loadOAuthConfig(env).sessionTtlMs).toBe(28_800_000);
   });
 
-  it.each(['600', '604800'])('accepts the boundary value %s', (value) => {
+  it.each(['600', '3888000'])('accepts the boundary value %s', (value) => {
     const env = validEnv();
     env.OAUTH_SESSION_TTL_SECONDS = value;
     expect(loadOAuthConfig(env).sessionTtlMs).toBe(Number(value) * 1000);
@@ -90,7 +90,7 @@ describe('loadOAuthConfig: OAUTH_SESSION_TTL_SECONDS', () => {
   it.each([
     ['599', 'just under the minimum'],
     ['300', 'the old minimum'],
-    ['604801', 'just over the maximum'],
+    ['3888001', 'just over the maximum'],
     ['abc', 'non-numeric'],
     ['600.5', 'a decimal'],
     ['0', 'zero'],

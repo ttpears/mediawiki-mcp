@@ -1,3 +1,4 @@
+import { MAX_SESSION_TTL_SECONDS } from './config.js';
 import { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 import { TokenStore, PendingAuth, AuthCodeRecord, RefreshRecord } from './token-store.js';
 
@@ -63,7 +64,7 @@ export class RedisTokenStore implements TokenStore {
 
   async saveRefresh(r: RefreshRecord): Promise<void> {
     const ttl = r.authExpiresAt === undefined ? THIRTY_ONE_DAYS
-      : Math.max(1, Math.min(THIRTY_ONE_DAYS, Math.ceil((r.authExpiresAt - Date.now()) / 1000)));
+      : Math.max(1, Math.min(MAX_SESSION_TTL_SECONDS, Math.ceil((r.authExpiresAt - Date.now()) / 1000)));
     await this.redis.set(this.key('refresh', r.token), JSON.stringify(r), { EX: ttl });
   }
   async takeRefresh(token: string): Promise<RefreshRecord | undefined> {

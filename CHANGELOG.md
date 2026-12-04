@@ -6,8 +6,13 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-03
+
 ### Added
-- Add OAUTH_SESSION_TTL_SECONDS to set how long an Entra sign-in lasts, including refresh rotations. The default stays 3600 (one hour).
+- Configure the Entra sign-in deadline with `OAUTH_SESSION_TTL_SECONDS`, from ten minutes to 45 days. The default is one hour. Refresh tokens inherit the original deadline.
+
+### Changed
+- Update Hono, its Node adapter, cross-spawn, Axios, jose, Redis and development dependencies.
 
 ## [2.6.0] - 2026-11-28
 
