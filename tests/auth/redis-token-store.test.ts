@@ -78,4 +78,17 @@ describe('RedisTokenStore', () => {
     expect((await store.takeRefresh('rt'))?.clientId).toBe('c');
     expect(await store.peekRefresh('rt')).toBeUndefined();
   });
+
+  it('derives the Redis TTL from authExpiresAt when the deadline is more than one hour away', async () => {
+    const { redis, ttls } = fakeRedis();
+    const store = new RedisTokenStore(redis, PREFIX);
+    const eightHoursSeconds = 8 * 60 * 60;
+    await store.saveRefresh({
+      token: 'rt-8h', sub: 'u', username: 'u', canWrite: true, clientId: 'c',
+      authExpiresAt: Date.now() + eightHoursSeconds * 1000,
+    });
+    const ttl = ttls.get(`${PREFIX}:refresh:rt-8h`)!;
+    expect(ttl).toBeGreaterThan(3600); // past the old fixed one-hour deadline
+    expect(ttl).toBeLessThanOrEqual(eightHoursSeconds);
+  });
 });

@@ -10,7 +10,8 @@ import { EntraOIDCClient } from './entra-oidc.js';
 import { BrokerTokens } from './tokens.js';
 import { EntraServiceTokens, looksLikeEntraToken } from './service-tokens.js';
 
-/** Refresh rotation must never extend the original Entra authorization. */
+/** Default sign-in deadline (one hour), used when no OAUTH_SESSION_TTL_SECONDS is
+ *  configured. Refresh rotation must never extend the original Entra authorization. */
 export const AUTH_SESSION_TTL_MS = 60 * 60 * 1000;
 const AUTH_CODE_TTL_MS = 10 * 60 * 1000;
 
@@ -32,14 +33,19 @@ function pkceChallenge(verifier: string): string {
 export class BrokerOAuthProvider implements OAuthServerProvider {
   private readonly genId: () => string;
 
-  /** @param writeRole Entra app-role name that grants write access. */
+  /**
+   * @param writeRole Entra app-role name that grants write access.
+   * @param sessionTtlMs How long a sign-in lasts, including every refresh rotation
+   *   (OAUTH_SESSION_TTL_SECONDS). Defaults to AUTH_SESSION_TTL_MS (one hour).
+   */
   constructor(
     private readonly store: TokenStore,
     private readonly entra: EntraOIDCClient,
     private readonly tokens: BrokerTokens,
     private readonly writeRole: string,
     genId?: () => string,
-    private readonly serviceTokens?: EntraServiceTokens
+    private readonly serviceTokens?: EntraServiceTokens,
+    private readonly sessionTtlMs: number = AUTH_SESSION_TTL_MS
   ) {
     this.genId = genId ?? (() => randomBytes(32).toString('hex'));
   }
@@ -101,7 +107,7 @@ export class BrokerOAuthProvider implements OAuthServerProvider {
       clientId: pending.clientId,
       clientCodeChallenge: pending.clientCodeChallenge,
       clientRedirectUri: pending.clientRedirectUri,
-      authExpiresAt: Date.now() + AUTH_SESSION_TTL_MS,
+      authExpiresAt: Date.now() + this.sessionTtlMs,
       createdAt: Date.now(),
     });
 

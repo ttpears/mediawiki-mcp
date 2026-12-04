@@ -109,6 +109,24 @@ MEDIAWIKI_MCP_TRUST_PROXY=1
 Leave this unset for direct connections. It controls forwarded client-IP handling
 for rate limits, not which users are authorized.
 
+### Change how long a sign-in lasts (optional)
+
+Authorization lasts one hour by default, including every refresh rotation. Set
+`OAUTH_SESSION_TTL_SECONDS` to a different whole number of seconds (600 to
+604800) if your deployment needs a longer window before users must sign in
+again; see [What users should expect](#what-users-should-expect) for the
+tradeoff.
+
+```dotenv
+OAUTH_SESSION_TTL_SECONDS=28800
+```
+
+Changing the value affects new sign-ins only: each sign-in keeps the deadline
+it was issued with, so lowering the value does not cut short a sign-in that
+already exists, and raising it does not extend one. Access tokens still expire
+after at most one hour whatever this value is; the client renews them with the
+refresh token until the sign-in deadline.
+
 ## 3. Start the server and Redis
 
 A single-host example, with a reverse proxy on the same host:
@@ -185,9 +203,14 @@ A writer also needs a bot account that can perform the requested edit on the wik
 
 ## What users should expect
 
-- Authorization lasts at most **one hour after sign-in**, including refresh
-  rotations. Signing in again rechecks Entra roles; removing a role can take up
-  to the remaining hour to take effect.
+- Authorization lasts at most **one hour after sign-in** by default, including
+  refresh rotations. Set `OAUTH_SESSION_TTL_SECONDS` to change it (see
+  [the setting reference](configuration.md#oauth-settings)). A longer value
+  means a user whose Writer role is removed, or whose account is disabled,
+  keeps access until their current sign-in expires: the role is read at
+  sign-in and not rechecked when the sign-in is refreshed. A longer value
+  also lengthens the time a stolen refresh token could be used before the
+  sign-in expires.
 - Wiki-management tools are unavailable in OAuth mode. Configure the farm on the
   server and pass `wiki` in tool calls to choose a wiki.
 - A change of user, OAuth client, or write permission requires a new MCP session.

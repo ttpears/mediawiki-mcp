@@ -118,7 +118,8 @@ export async function createHTTPServer(
       brokerTokens,
       oauth.config.writeRole,
       undefined,
-      serviceTokens
+      serviceTokens,
+      oauth.config.sessionTtlMs
     );
     const { router, resourceMetadataUrl } = createBrokerRouter(oauth.config, provider);
     app.use(router);
