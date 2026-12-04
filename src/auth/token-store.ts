@@ -1,3 +1,4 @@
+import { MAX_SESSION_TTL_SECONDS } from './config.js';
 import { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 
 /** In-flight upstream (Entra) authorization, keyed by the broker-generated state. */
@@ -89,7 +90,7 @@ export class InMemoryTokenStore implements TokenStore {
   private clients = new ExpiringRecords<OAuthClientInformationFull>(90 * 24 * 60 * 60 * 1000);
   private pending = new ExpiringRecords<PendingAuth>(10 * 60 * 1000);
   private codes = new ExpiringRecords<AuthCodeRecord>(10 * 60 * 1000);
-  private refresh = new ExpiringRecords<RefreshRecord>(31 * 24 * 60 * 60 * 1000);
+  private refresh = new ExpiringRecords<RefreshRecord>(MAX_SESSION_TTL_SECONDS * 1000);
 
   async getClient(clientId: string): Promise<OAuthClientInformationFull | undefined> {
     return this.clients.get(clientId);
@@ -120,7 +121,8 @@ export class InMemoryTokenStore implements TokenStore {
   }
 
   async saveRefresh(r: RefreshRecord): Promise<void> {
-    this.refresh.set(r.token, r, r.authExpiresAt);
+    const deadline = r.authExpiresAt ?? Date.now() + 31 * 24 * 60 * 60 * 1000;
+    this.refresh.set(r.token, r, deadline);
   }
   async peekRefresh(token: string): Promise<RefreshRecord | undefined> {
     return this.refresh.get(token);

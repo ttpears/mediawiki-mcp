@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { RedisTokenStore, RedisLike } from '../../src/auth/redis-token-store.js';
 import type { OAuthClientInformationFull } from '@modelcontextprotocol/sdk/shared/auth.js';
 
@@ -79,16 +79,22 @@ describe('RedisTokenStore', () => {
     expect(await store.peekRefresh('rt')).toBeUndefined();
   });
 
-  it('derives the Redis TTL from authExpiresAt when the deadline is more than one hour away', async () => {
-    const { redis, ttls } = fakeRedis();
-    const store = new RedisTokenStore(redis, PREFIX);
-    const eightHoursSeconds = 8 * 60 * 60;
-    await store.saveRefresh({
-      token: 'rt-8h', sub: 'u', username: 'u', canWrite: true, clientId: 'c',
-      authExpiresAt: Date.now() + eightHoursSeconds * 1000,
-    });
-    const ttl = ttls.get(`${PREFIX}:refresh:rt-8h`)!;
-    expect(ttl).toBeGreaterThan(3600); // past the old fixed one-hour deadline
-    expect(ttl).toBeLessThanOrEqual(eightHoursSeconds);
+  it('retains a 45-day grant and uses the remaining lifetime after rotation', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { redis, ttls } = fakeRedis();
+      const store = new RedisTokenStore(redis, PREFIX);
+      const daySeconds = 24 * 60 * 60;
+      const start = Date.now();
+      const record = { token: 'original', sub: 'u', username: 'u', canWrite: true, clientId: 'c',
+        authExpiresAt: start + 45 * daySeconds * 1000 };
+      await store.saveRefresh(record);
+      expect(ttls.get(`${PREFIX}:refresh:original`)).toBe(45 * daySeconds);
+      vi.setSystemTime(start + 32 * daySeconds * 1000);
+      await store.saveRefresh({ ...record, token: 'rotated' });
+      expect(ttls.get(`${PREFIX}:refresh:rotated`)).toBe(13 * daySeconds);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -58,7 +58,7 @@ function required(env: Record<string, string | undefined>, name: string): string
 const DEFAULT_SESSION_TTL_SECONDS = 3600;
 // Matches the 10-minute authorization-code lifetime, so a short deadline cannot shorten code redemption.
 const MIN_SESSION_TTL_SECONDS = 600;
-const MAX_SESSION_TTL_SECONDS = 604800; // 7 days; stays under the 31-day Redis refresh-token TTL cap
+export const MAX_SESSION_TTL_SECONDS = 45 * 24 * 60 * 60;
 
 /** Parses OAUTH_SESSION_TTL_SECONDS. Unset/empty defaults; anything else must be a bare whole
  *  number of seconds in range, or the server fails at startup rather than silently falling back. */

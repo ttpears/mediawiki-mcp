@@ -127,22 +127,23 @@ describe('BrokerOAuthProvider: configurable session TTL', () => {
     await expect(provider.exchangeRefreshToken(CLIENT, rotated.refresh_token!)).rejects.toThrow();
   });
 
-  it('an 8-hour configured TTL allows a refresh two hours after sign-in without extending the deadline', async () => {
+  it('rotates a 45-day session after day 31 and expires it at the original deadline', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const start = Date.now();
-    const eightHoursMs = 8 * 60 * 60 * 1000;
-    const { provider, store, issued } = await signIn(eightHoursMs);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const deadline = start + 45 * dayMs;
+    const { provider, store, issued } = await signIn(45 * dayMs);
 
-    vi.setSystemTime(start + 2 * 60 * 60 * 1000); // 2 hours in: past the default hour, within the 8-hour TTL
+    vi.setSystemTime(start + 32 * dayMs);
     const rotated = await provider.exchangeRefreshToken(CLIENT, issued.refresh_token!);
-    expect(rotated.refresh_token).toBeTruthy();
+    expect(rotated.expires_in).toBe(3600);
+    expect((await store.peekRefresh(rotated.refresh_token!))?.authExpiresAt).toBe(deadline);
 
-    const record = await store.peekRefresh(rotated.refresh_token!);
-    expect(record?.authExpiresAt).toBe(start + eightHoursMs); // unchanged by rotation
-
-    // In-memory store still honors the configured deadline just before it elapses...
-    vi.setSystemTime(start + eightHoursMs - 1000);
-    expect(await store.peekRefresh(rotated.refresh_token!)).toBeDefined();
+    vi.setSystemTime(deadline - 1000);
+    const last = await provider.exchangeRefreshToken(CLIENT, rotated.refresh_token!);
+    expect(last.expires_in).toBe(1);
+    vi.setSystemTime(deadline);
+    await expect(provider.exchangeRefreshToken(CLIENT, last.refresh_token!)).rejects.toThrow();
   });
 
   it('an 8-hour configured TTL rejects a refresh attempted after 8 hours, and the store no longer has the record', async () => {
