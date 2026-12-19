@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { applyPatch } from 'diff';
-import { WikiOrchestrator } from '../wiki-orchestrator.js';
+import { applyPatch, parsePatch } from 'diff';
+import { MediaWikiApiError } from '../types.js';
 import { SessionContext, isWriteAllowed, WRITE_FORBIDDEN_RESULT } from './index.js';
 import { lintWikitext, formatLintWarnings } from '../wikitext-lint.js';
 
@@ -13,6 +13,10 @@ export function attributeSummary(summary: string, user?: string): string {
 /** Resolve the effective user: session header > tool arg > undefined */
 function resolveUser(context: SessionContext, toolUser?: string): string | undefined {
   return context.sessionUser || toolUser || undefined;
+}
+
+function editError(text: string) {
+  return { isError: true, content: [{ type: 'text' as const, text }] };
 }
 
 function formatEditResult(
@@ -37,7 +41,7 @@ export function registerPageTools(server: McpServer, context: SessionContext): v
   }
   server.tool(
     'get-page',
-    'Retrieve a wiki page\'s full wikitext source and metadata. Returns the page title, ID, content model, latest revision ID/timestamp, and the raw wikitext source. Call this BEFORE update-page to read the current content you want to edit.',
+    'Retrieve a wiki page\'s full wikitext source and metadata. Returns the page title, ID, content model, latest revision ID/timestamp, and the raw wikitext source. Pass Latest Revision as base_revision to update-page when saving changes to this version.',
     {
       title: z.string().describe('Page title'),
       wiki: z.string().optional().describe('Wiki name (uses default if omitted)'),
@@ -114,7 +118,7 @@ export function registerPageTools(server: McpServer, context: SessionContext): v
 
   server.tool(
     'update-page',
-    `Update an existing wiki page. WORKFLOW: First call get-page to read the current wikitext source, then call this tool with your changes.
+    `Update an existing wiki page. For edits based on a read, pass the Latest Revision number from get-page as base_revision. If the page changed, read it again and review the changes before retrying.
 
 EDIT MODES (use exactly one):
 • diff: Preferred for targeted edits. Provide a unified diff (with @@ hunk headers and context lines) — the server fetches current content, applies the patch, and saves. Best for surgical changes to large pages.
@@ -135,7 +139,8 @@ WIKITEXT STYLE GUIDE — when writing or updating wikitext, use modern syntax:
       title: z.string().describe('Page title'),
       content: z.string().optional().describe('Full page content for complete replacement. Avoid for large pages — use diff instead'),
       diff: z.string().optional().describe('Unified diff to apply to the page. Server fetches current content, applies the patch, and submits. Use standard unified diff format with @@ hunk headers. Context lines help match the right location'),
-      section: z.number().optional().describe('Section number to edit (0 = lead section). Use with content to replace only that section'),
+      base_revision: z.number().int().positive().optional().describe('Latest Revision ID from get-page. Reject the edit if that revision is no longer current'),
+      section: z.number().int().nonnegative().optional().describe('Section number to edit (0 = lead section). Use with content to replace only that section'),
       append: z.string().optional().describe('Text to append to the end of the page'),
       prepend: z.string().optional().describe('Text to prepend to the beginning of the page'),
       summary: z.string().describe('Edit summary'),
@@ -144,122 +149,65 @@ WIKITEXT STYLE GUIDE — when writing or updating wikitext, use modern syntax:
     },
     async (args) => {
       if (!isWriteAllowed(context)) return WRITE_FORBIDDEN_RESULT;
-      const a = args as Record<string, any>;
-      const { title, content, diff, section, append, prepend, summary, wiki } = a;
-      const user = resolveUser(context, a.user as string | undefined);
-      const attrSummary = attributeSummary(summary, user);
-      // Validate that exactly one edit mode is specified
-      const modes = [
-        content !== undefined && section === undefined ? 'content' : null,
-        diff !== undefined ? 'diff' : null,
-        content !== undefined && section !== undefined ? 'section' : null,
-        append !== undefined ? 'append' : null,
-        prepend !== undefined ? 'prepend' : null,
-      ].filter(Boolean);
-
-      if (modes.length === 0) {
-        return {
-          content: [{ type: 'text' as const, text: 'Error: Must specify one edit mode: content, diff, section+content, append, or prepend.' }],
-          isError: true,
-        };
+      const { title, content, diff, section, append, prepend, summary, wiki, base_revision } = args;
+      const user = resolveUser(context, (args as Record<string, unknown>).user as string | undefined);
+      if (section !== undefined && content === undefined) {
+        return editError('A section edit requires content. Use section 0 for the lead.');
       }
-      if (modes.length > 1) {
-        return {
-          content: [{ type: 'text' as const, text: `Error: Only one edit mode at a time. Got: ${modes.join(', ')}` }],
-          isError: true,
-        };
+      const modes = [content, diff, append, prepend].filter(value => value !== undefined);
+      if (modes.length !== 1) {
+        return editError('Specify exactly one edit mode — content, section with content, diff, append, or prepend.');
       }
 
-      // Unified diff: fetch current content, apply patch, submit
-      if (diff) {
-        const pageData = await orchestrator.getPageContent(title, { wiki });
-        if (!pageData) {
-          return {
-            content: [{ type: 'text' as const, text: `Error: Page "${title}" not found. Cannot apply diff.` }],
-            isError: true,
-          };
+      // A guarded edit must target the reviewed revision, even if MediaWiki could
+      // auto-merge it. Pin the resolved wiki and revision for the subsequent write.
+      const page = diff !== undefined || base_revision !== undefined
+        ? await orchestrator.getPageContent(title, { wiki })
+        : undefined;
+      if (page === null) return editError(`Page "${title}" not found. Use create-page for a new page.`);
+      if (base_revision !== undefined && page?.revision !== base_revision) {
+        return editError(`Edit conflict. Expected revision ${base_revision}, found ${page?.revision}. Call get-page and review the changes before retrying.`);
+      }
+
+      let text = content;
+      if (diff !== undefined && page) {
+        let patched: string | false;
+        try {
+          const patches = parsePatch(diff);
+          if (patches.length !== 1 || !patches[0].hunks.some(h => h.lines.some(line => /^[+-]/.test(line)))) {
+            return editError('Supply a unified diff for one page with @@ hunk headers and changed lines.');
+          }
+          patched = applyPatch(page.content, patches[0], { fuzzFactor: 0 });
+        } catch {
+          return editError('Invalid unified diff. Check the @@ hunk headers and line counts.');
         }
-
-        const patched = applyPatch(pageData.content, diff, { fuzzFactor: 3 });
         if (patched === false) {
-          return {
-            content: [{ type: 'text' as const, text: 'Error: Failed to apply diff. The page content may have changed since you last read it, or the diff context lines do not match. Re-read the page and try again.' }],
-            isError: true,
-          };
+          return editError('Diff context does not match. Call get-page and regenerate the patch against the current source.');
         }
-
-        const result = await orchestrator.editPage(title, {
-          wiki,
-          text: patched,
-          summary: attrSummary,
-          baseTimestamp: pageData.timestamp,
-        });
-        return {
-          content: [{
-            type: 'text' as const,
-            text: formatEditResult(result.result, result.wiki, 'Updated'),
-          }],
-        };
+        text = patched;
       }
 
-      // Section edit
-      if (section !== undefined && content !== undefined) {
+      try {
         const result = await orchestrator.editPage(title, {
-          wiki,
-          text: content,
+          wiki: page?.wiki ?? wiki,
+          text,
           section,
-          summary: attrSummary,
-        });
-        return {
-          content: [{
-            type: 'text' as const,
-            text: formatEditResult(result.result, result.wiki, `Updated section ${section} of`),
-          }],
-        };
-      }
-
-      // Append
-      if (append !== undefined) {
-        const result = await orchestrator.editPage(title, {
-          wiki,
           appendText: append,
-          summary: attrSummary,
-        });
-        return {
-          content: [{
-            type: 'text' as const,
-            text: formatEditResult(result.result, result.wiki, 'Appended to'),
-          }],
-        };
-      }
-
-      // Prepend
-      if (prepend !== undefined) {
-        const result = await orchestrator.editPage(title, {
-          wiki,
           prependText: prepend,
-          summary: attrSummary,
+          summary: attributeSummary(summary, user),
+          baseRevision: page?.revision,
         });
+        const action = section !== undefined ? `Updated section ${section} of`
+          : append !== undefined ? 'Appended to' : prepend !== undefined ? 'Prepended to' : 'Updated';
         return {
-          content: [{
-            type: 'text' as const,
-            text: formatEditResult(result.result, result.wiki, 'Prepended to'),
-          }],
+          content: [{ type: 'text' as const, text: formatEditResult(result.result, result.wiki, action) }],
         };
+      } catch (error) {
+        if (error instanceof MediaWikiApiError && error.apiErrorCode === 'editconflict') {
+          return editError('Edit conflict while saving. Call get-page and review the changes before retrying.');
+        }
+        throw error;
       }
-
-      // Full replacement (fallback)
-      const result = await orchestrator.editPage(title, {
-        wiki,
-        text: content,
-        summary: attrSummary,
-      });
-      return {
-        content: [{
-          type: 'text' as const,
-          text: formatEditResult(result.result, result.wiki, 'Updated'),
-        }],
-      };
     }
   );
 

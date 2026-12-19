@@ -423,6 +423,52 @@ describe('ActionClient', () => {
     });
   });
 
+  describe('write outcomes', () => {
+    it.each([undefined, 502])('does not replay an append after an uncertain response (%s)', async status => {
+      mockAxiosInstance.request
+        .mockResolvedValueOnce({ data: { query: { tokens: { csrftoken: 'tok' } } } })
+        .mockRejectedValueOnce({ message: 'Lost response', response: status ? { status } : undefined });
+
+      await expect(createClient().editPage('Notes', { appendText: 'Once' })).rejects.toMatchObject({
+        message: expect.stringMatching(/check .*before retrying/i), isRetryable: false,
+      });
+      expect(mockAxiosInstance.request).toHaveBeenCalledTimes(2);
+    });
+
+    it('submits the revision ID without a timestamp that could suppress same-bot conflicts', async () => {
+      mockAxiosInstance.request
+        .mockResolvedValueOnce({ data: { query: { tokens: { csrftoken: 'tok' } } } })
+        .mockResolvedValueOnce({ data: { error: { code: 'editconflict' } } });
+      await expect(createClient().editPage('Notes', { text: 'Change', baseRevision: 23 }))
+        .rejects.toMatchObject({ apiErrorCode: 'editconflict' });
+      const sent = new URLSearchParams(mockAxiosInstance.request.mock.calls[1][0].data);
+      expect(sent.get('baserevid')).toBe('23');
+      expect(sent.has('basetimestamp')).toBe(false);
+    });
+
+    it.each(['deletePage', 'undeletePage'] as const)('requires confirmation for %s', async operation => {
+      mockAxiosInstance.request
+        .mockResolvedValueOnce({ data: { query: { tokens: { csrftoken: 'tok' } } } })
+        .mockResolvedValueOnce({ data: '<html>Login required</html>' });
+      await expect(createClient()[operation]('Notes')).rejects.toMatchObject({ writeOutcomeUnknown: true });
+    });
+
+    it('does not present a CAPTCHA challenge as a saved edit', async () => {
+      mockAxiosInstance.request
+        .mockResolvedValueOnce({ data: { query: { tokens: { csrftoken: 'tok' } } } })
+        .mockResolvedValueOnce({ data: { edit: { result: 'Failure', captcha: { id: '123' } } } });
+      await expect(createClient().editPage('Notes', { text: 'Updated' })).rejects.toThrow(/CAPTCHA/);
+    });
+
+    it('does not report a stashed upload as published', async () => {
+      mockAxiosInstance.request
+        .mockResolvedValueOnce({ data: { query: { tokens: { csrftoken: 'tok' } } } })
+        .mockResolvedValueOnce({ data: { upload: { result: 'Warning', warnings: { exists: 'File.png' } } } });
+      await expect(createClient().uploadFile('File.png', Buffer.from('image'), 'description'))
+        .rejects.toThrow(/Warning.*exists/);
+    });
+  });
+
   describe('retry logic', () => {
     it('retries on 429 and succeeds', async () => {
       const error429 = {
