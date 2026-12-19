@@ -161,6 +161,13 @@ describe('RestClient', () => {
   });
 
   describe('createPage', () => {
+    it('reports a missing revision as uncertain even on HTTP 200', async () => {
+      mockAxiosInstance.request.mockResolvedValueOnce({ data: '<html>Login required</html>' });
+      await expect(createClient().createPage('New', 'Text', 'Create')).rejects.toMatchObject({
+        writeOutcomeUnknown: true,
+      });
+    });
+
     it('creates a page and returns result', async () => {
       const pageData = {
         id: 2,
@@ -341,6 +348,14 @@ describe('RestClient', () => {
   });
 
   describe('retry logic', () => {
+    it('does not replay page creation after a gateway timeout', async () => {
+      mockAxiosInstance.request.mockRejectedValueOnce({ message: 'Timeout', response: { status: 504 } });
+      await expect(createClient().createPage('New', 'Text', 'Create')).rejects.toMatchObject({
+        statusCode: 504, isRetryable: false,
+      });
+      expect(mockAxiosInstance.request).toHaveBeenCalledTimes(1);
+    });
+
     it('retries on 429 and succeeds', async () => {
       const error429 = {
         response: { status: 429, data: {} },

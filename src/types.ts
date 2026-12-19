@@ -171,13 +171,22 @@ export class MediaWikiApiError extends Error {
     public readonly wiki: string,
     public readonly operation: string,
     public readonly statusCode?: number,
-    public readonly apiErrorCode?: string
+    public readonly apiErrorCode?: string,
+    public readonly writeOutcomeUnknown = false,
   ) {
     super(`[${wiki}] ${operation}: ${message}`);
     this.name = 'MediaWikiApiError';
   }
 
+  static uncertainWrite(wiki: string, operation: string, detail: string, status?: number): MediaWikiApiError {
+    return new MediaWikiApiError(
+      `${detail}. Write outcome unknown. Check the wiki before retrying.`,
+      wiki, operation, status, undefined, true,
+    );
+  }
+
   get isRetryable(): boolean {
+    if (this.writeOutcomeUnknown) return false;
     if (this.statusCode === 429) return true;
     if (this.statusCode && this.statusCode >= 500) return true;
     return false;

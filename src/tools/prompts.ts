@@ -33,7 +33,7 @@ export function registerPrompts(server: McpServer, context: SessionContext): voi
       description: 'Fetch a wiki page and summarize its key points.',
       argsSchema: {
         title: z.string().describe('Page title'),
-        wiki: z.string().optional().describe('Wiki name (optional; searches all if omitted)'),
+        wiki: z.string().optional().describe('Wiki name (uses the default if omitted)'),
       },
     },
     ({ title, wiki }) =>
@@ -50,7 +50,7 @@ export function registerPrompts(server: McpServer, context: SessionContext): voi
     },
     () =>
       userPrompt(
-        `Using recent-changes, show me what has changed recently across the connected wikis and summarize the notable updates — which page, who changed it, and what changed.`
+        `Using get-recent-changes, show me what has changed recently across the connected wikis and summarize the notable updates — which page, who changed it, and what changed.`
       )
   );
 
@@ -63,12 +63,13 @@ export function registerPrompts(server: McpServer, context: SessionContext): voi
         description: 'Read a page and propose an edit as a diff before saving.',
         argsSchema: {
           title: z.string().describe('Page to edit'),
+          wiki: z.string().optional().describe('Wiki name (uses the default if omitted)'),
           change: z.string().describe('What the edit should accomplish'),
         },
       },
-      ({ title, change }) =>
+      ({ title, wiki, change }) =>
         userPrompt(
-          `Read the wiki page "${title}" with get-page, then propose an edit that accomplishes: ${change}. Show me the result as a unified diff and wait for my confirmation before calling update-page.`
+          `Read the wiki page "${title}"${wiki ? ` on the "${wiki}" wiki` : ''} with get-page, then propose this change — ${change}. Show me the result as a unified diff and wait for my confirmation before calling update-page. Use the same wiki. Set base_revision to the Latest Revision ID from get-page. If the page changed, show me the revised diff before saving.`
         )
     );
   }

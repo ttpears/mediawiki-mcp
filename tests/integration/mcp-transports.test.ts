@@ -46,12 +46,33 @@ describe('built MCP server against an automatically installed MediaWiki', () => 
     expect(await call('list-wikis')).toContain('authenticated as FixtureAdmin');
     const title = `MCP fixture ${mode} ${randomUUID().slice(0, 8)}`;
     expect(await call('create-page', { title, content: '== Integration fixture ==\nOriginal content.\n', summary: 'Create disposable fixture' })).toContain(title);
-    expect(await call('get-page', { title })).toContain('Original content.');
+    const original = await call('get-page', { title });
+    expect(original).toContain('Original content.');
+    const revision = Number(/Latest Revision: (\d+)/.exec(original)?.[1]);
+    expect(revision).toBeGreaterThan(0);
     expect(await call('find-page', { query: title })).toContain(title);
     await call('update-page', { title, append: '\nVerified append.\n', summary: 'Exercise Action API edit' });
     const updated = await call('get-page', { title });
     expect(updated).toContain('Original content.');
     expect(updated).toContain('Verified append.');
+    async function rejectedEdit(args: Record<string, unknown>) {
+      const result = await client!.callTool({
+        name: 'update-page', arguments: { title, summary: 'Must not apply', ...args },
+      });
+      expect(result.isError, JSON.stringify(result.content)).toBe(true);
+    }
+    await rejectedEdit({ base_revision: revision, content: 'Stale replacement' });
+    await rejectedEdit({ title: title + ' missing', append: 'Accidental creation' });
+    expect(await call('get-page', { title: title + ' missing' })).toContain('not found');
+    expect(await call('get-page', { title })).toBe(updated);
+
+    const current = Number(/Latest Revision: (\d+)/.exec(updated)?.[1]);
+    const diff = '@@ -1,2 +1,2 @@\n == Integration fixture ==\n-Original content.\n+Reviewed content.\n';
+    await call('update-page', { title, diff, base_revision: current, summary: 'Reviewed patch' });
+    const patched = await call('get-page', { title });
+    expect(patched).toContain('Reviewed content.');
+    expect(patched).toContain('Verified append.');
+    expect(patched).not.toContain('Original content.');
     expect(await call('get-page-history', { title })).toContain('Revision history');
   });
 });

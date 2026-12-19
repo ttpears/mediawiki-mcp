@@ -408,7 +408,7 @@ export class WikiOrchestrator {
       appendText?: string;
       prependText?: string;
       summary?: string;
-      baseTimestamp?: string;
+      baseRevision?: number;
     }
   ): Promise<{ wiki: string; result: { result: string; pageid: number; title: string; newrevid?: number; newtimestamp?: string; nochange?: boolean } }> {
     const clients = this.getClients(opts.wiki);
@@ -419,7 +419,7 @@ export class WikiOrchestrator {
       appendText: opts.appendText,
       prependText: opts.prependText,
       summary: opts.summary,
-      baseTimestamp: opts.baseTimestamp,
+      baseRevision: opts.baseRevision,
     });
     return { wiki: clients.config.name, result };
   }
@@ -427,7 +427,7 @@ export class WikiOrchestrator {
   async getPageContent(
     title: string,
     opts?: { wiki?: string }
-  ): Promise<{ wiki: string; content: string; timestamp: string } | null> {
+  ): Promise<{ wiki: string; content: string; revision: number } | null> {
     const clients = this.getClients(opts?.wiki);
     const result = await clients.action.getPageContent(title);
     if (!result) return null;

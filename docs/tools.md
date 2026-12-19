@@ -47,13 +47,15 @@ First read the current page with `get-page`:
 }
 ```
 
-Review the source and ask the assistant to show its proposed change. Once the
-change is approved, `update-page` can append a section:
+Review the source and the proposed change. Copy the number from **Latest
+Revision** into `base_revision` and keep the same `wiki` and `title`. For
+example, if you reviewed revision `12345`, this call appends a section.
 
 ```json
 {
   "title": "Backup policy",
   "wiki": "Main",
+  "base_revision": 12345,
   "append": "\n== Retention ==\nKeep daily backups for 30 days.\n",
   "summary": "Document daily backup retention"
 }
@@ -69,9 +71,15 @@ Every update requires a `summary` and **one edit mode**:
 | Prepend | `prepend` | Adding content at the beginning |
 | Replace page | `content` | A deliberate full-page replacement |
 
-Do not combine edit modes. `latest_timestamp` is not a tool argument; the server
-handles its own revision checks. For a unified diff, include hunk headers and
-context matching the page you read. For example, if the entire page is:
+Use `base_revision` with any mode to catch changes since your read. It is
+optional for compatibility. Without it, a full or section replacement can
+overwrite newer work. An append or prepend without it goes straight to the
+current page. Only `create-page` can create a missing page.
+
+A diff must describe one page. Include `@@` hunk headers and copy the surrounding
+lines exactly. The server reads the latest source, applies the patch without
+fuzzy matching, and sends that source revision to MediaWiki for conflict
+detection. Suppose revision `12345` contains the following text.
 
 ```text
 == Backups ==
@@ -84,10 +92,20 @@ This `update-page` argument changes only the schedule:
 {
   "title": "Backup policy",
   "wiki": "Main",
+  "base_revision": 12345,
   "diff": "--- a/Backup_policy\n+++ b/Backup_policy\n@@ -1,2 +1,2 @@\n == Backups ==\n-Run backups weekly.\n+Run backups daily.\n",
   "summary": "Change the documented backup schedule to daily"
 }
 ```
+
+**If an edit conflicts**, call `get-page` again, compare the new source with the
+proposed edit, and review the revised change before saving. Simply substituting
+the latest revision ID can overwrite the changes that caused the conflict.
+
+**If a write times out or the wiki does not confirm it**, check `get-page`,
+`get-page-history`, or `get-file` before retrying. The wiki may have saved the
+change even if the response was lost. The server retries transient read errors
+but does not automatically replay uncertain writes.
 
 Use wikitext for page content, for example `== Heading ==`, `* item`, and
 `[[Page title]]`. Writing also requires the wiki account's rights; in OAuth mode
@@ -130,7 +148,7 @@ Search limits default to 10. Page history defaults to 20 results.
 | Tool | Required inputs | Optional inputs |
 | --- | --- | --- |
 | `create-page` | `title`, `content`, `summary` | `wiki`, `user` |
-| `update-page` | `title`, `summary` | `diff`, `section`, `content`, `append`, `prepend`, `wiki`, `user` |
+| `update-page` | `title`, `summary` | `base_revision`, `diff`, `section`, `content`, `append`, `prepend`, `wiki`, `user` |
 | `delete-page` | `title` | `wiki`, `reason`, `user` |
 | `undelete-page` | `title` | `wiki`, `reason`, `user` |
 
@@ -204,5 +222,6 @@ do not take `continue_from`; adjust `query`, `wiki`, or `limit` to narrow result
 ## Starter prompts
 
 Clients that expose MCP prompts can offer `search-wikis`, `summarize-page`, and
-`recent-activity`. Writers also get `draft-page-edit`. Prompts are templates for
-an assistant conversation, not an additional set of API operations.
+`recent-activity`. Writers also get `draft-page-edit`. Give it a `title`, the
+desired `change`, and optionally a `wiki`. The prompt asks the assistant to show
+a diff for review and carry the original revision ID into the approved edit.

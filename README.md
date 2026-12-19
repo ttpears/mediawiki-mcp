@@ -32,7 +32,8 @@ It should call `list-wikis` and show your wiki. Then try:
 > Find the page about backups and summarize it. Include the wiki and page title.
 
 The usual workflow is `find-page` → `get-page` → a summary or proposed edit.
-For editing, read the page first and review the proposed change before saving.
+For edits, pass the **Latest Revision** number from `get-page` as
+`base_revision` to `update-page` so the server can flag changes since your read.
 See [working with pages](https://github.com/ttpears/mediawiki-mcp/blob/main/docs/tools.md#read-and-edit-a-page) for concrete examples.
 
 ## What you can do

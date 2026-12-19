@@ -1,4 +1,5 @@
-import axios, { AxiosInstance, AxiosError } from 'axios';
+import axios, { AxiosInstance } from 'axios';
+import { wikiRequest } from './wiki-request.js';
 import FormData from 'form-data';
 import { VERSION } from '../version.js';
 import {
@@ -24,10 +25,15 @@ const AUTH_ERROR_CODES = new Set([
   'badtoken',
 ]);
 
+interface UploadResult {
+  result: string;
+  filename: string;
+  warnings?: Record<string, unknown>;
+}
+
 export class ActionClient {
   private readonly client: AxiosInstance;
   private readonly wikiName: string;
-  private readonly maxRetries = 3;
   private retryDelayMs = 1000;
   private csrfToken: string | null = null;
   private cookies: string[] = [];
@@ -196,104 +202,63 @@ export class ActionClient {
     params: Record<string, string | number | undefined>,
     data?: Record<string, string> | FormData
   ): Promise<T> {
-    let lastError: Error | undefined;
+    const queryParams: Record<string, string | number> = {
+      format: 'json',
+      formatversion: 2,
+      ...Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined)
+      ),
+    };
 
-    for (let attempt = 1; attempt <= this.maxRetries; attempt++) {
-      try {
-        const queryParams: Record<string, string | number> = {
-          format: 'json',
-          formatversion: 2,
-          ...Object.fromEntries(
-            Object.entries(params).filter(([, v]) => v !== undefined)
-          ),
-        };
+    const config: Record<string, unknown> = {
+      method,
+      params: method === 'GET' ? queryParams : { format: 'json', formatversion: 2 },
+    };
 
-        const config: Record<string, unknown> = {
-          method,
-          params: method === 'GET' ? queryParams : { format: 'json', formatversion: 2 },
-        };
-
-        if (method === 'POST') {
-          if (data instanceof FormData) {
-            // For multipart form data, merge action params into form
-            for (const [key, value] of Object.entries(params)) {
-              if (value !== undefined) {
-                (data as FormData).append(key, String(value));
-              }
-            }
-            config.data = data;
-            config.headers = (data as FormData).getHeaders();
-          } else {
-            // URL-encoded form data
-            const formParams = new URLSearchParams();
-            for (const [key, value] of Object.entries(queryParams)) {
-              if (key !== 'format' && key !== 'formatversion') {
-                formParams.set(key, String(value));
-              }
-            }
-            if (data) {
-              for (const [key, value] of Object.entries(data)) {
-                formParams.set(key, value);
-              }
-            }
-            config.data = formParams.toString();
-            config.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    if (method === 'POST') {
+      if (data instanceof FormData) {
+        // For multipart form data, merge action params into form
+        for (const [key, value] of Object.entries(params)) {
+          if (value !== undefined) {
+            (data as FormData).append(key, String(value));
           }
         }
-
-        const response = await this.client.request<T>(config);
-
-        // Check for MediaWiki API-level errors (HTTP 200 with error payload)
-        const responseData = response.data as any;
-        if (responseData?.error) {
-          throw new MediaWikiApiError(
-            responseData.error.info || responseData.error.code || 'Unknown API error',
-            this.wikiName,
-            `${method} action=${params.action ?? 'unknown'}`,
-            undefined,
-            responseData.error.code
-          );
+        config.data = data;
+        config.headers = (data as FormData).getHeaders();
+      } else {
+        // URL-encoded form data
+        const formParams = new URLSearchParams();
+        for (const [key, value] of Object.entries(queryParams)) {
+          if (key !== 'format' && key !== 'formatversion') {
+            formParams.set(key, String(value));
+          }
         }
-
-        return response.data;
-      } catch (err) {
-        // API-level errors (from our own throw above) are not retryable
-        if (err instanceof MediaWikiApiError) {
-          throw err;
+        if (data) {
+          for (const [key, value] of Object.entries(data)) {
+            formParams.set(key, value);
+          }
         }
-
-        const axiosErr = err as AxiosError;
-        const status = axiosErr.response?.status;
-
-        // Non-retryable 4xx (except 429)
-        if (status && status >= 400 && status < 500 && status !== 429) {
-          throw new MediaWikiApiError(
-            axiosErr.message,
-            this.wikiName,
-            `${method} action=${params.action ?? 'unknown'}`,
-            status,
-            (axiosErr.response?.data as Record<string, string>)?.errorKey
-          );
-        }
-
-        lastError = axiosErr;
-
-        // Retryable: 429 or 5xx
-        if (attempt < this.maxRetries) {
-          const delay = Math.pow(2, attempt - 1) * this.retryDelayMs;
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
+        config.data = formParams.toString();
+        config.headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
       }
     }
 
-    const axiosErr = lastError as AxiosError;
-    throw new MediaWikiApiError(
-      axiosErr?.message ?? 'Unknown error',
-      this.wikiName,
-      `${method} action=${params.action ?? 'unknown'}`,
-      axiosErr?.response?.status,
-      (axiosErr?.response?.data as Record<string, string>)?.errorKey
-    );
+    const operation = `action=${params.action ?? 'upload'}`;
+    const response = await wikiRequest(this.wikiName, method, operation, this.retryDelayMs,
+      () => this.client.request<T>(config));
+
+    // MediaWiki can report an API rejection with HTTP 200.
+    const error = (response.data as { error?: { info?: string; code?: string } })?.error;
+    if (error) {
+      throw new MediaWikiApiError(
+        error.info || error.code || 'Unknown API error',
+        this.wikiName,
+        `${method} ${operation}`,
+        undefined,
+        error.code,
+      );
+    }
+    return response.data;
   }
 
   async getCsrfToken(): Promise<string> {
@@ -516,7 +481,7 @@ export class ActionClient {
   }
 
   async deletePage(title: string, reason?: string): Promise<void> {
-    await this.withAuthRetry(async () => {
+    const response = await this.withAuthRetry(async () => {
       const token = await this.getCsrfToken();
 
       return this.request<{ delete: { title: string } }>('POST', this.writeParams({
@@ -526,10 +491,13 @@ export class ActionClient {
         token,
       }));
     });
+    if (!response?.delete?.title) {
+      throw MediaWikiApiError.uncertainWrite(this.wikiName, 'POST action=delete', 'No confirmation');
+    }
   }
 
   async undeletePage(title: string, reason?: string): Promise<void> {
-    await this.withAuthRetry(async () => {
+    const response = await this.withAuthRetry(async () => {
       const token = await this.getCsrfToken();
 
       return this.request<{ undelete: { title: string } }>('POST', this.writeParams({
@@ -539,6 +507,9 @@ export class ActionClient {
         token,
       }));
     });
+    if (!response?.undelete?.title) {
+      throw MediaWikiApiError.uncertainWrite(this.wikiName, 'POST action=undelete', 'No confirmation');
+    }
   }
 
   async editPage(
@@ -550,7 +521,7 @@ export class ActionClient {
       appendText?: string;
       prependText?: string;
       summary?: string;
-      baseTimestamp?: string;
+      baseRevision?: number;
     }
   ): Promise<{ result: string; pageid: number; title: string; newrevid?: number; newtimestamp?: string; nochange?: boolean }> {
     const response = await this.withAuthRetry(async () => {
@@ -561,7 +532,9 @@ export class ActionClient {
         title,
         token,
         summary: opts.summary,
-        basetimestamp: opts.baseTimestamp,
+        nocreate: 1,
+        // Passing basetimestamp too can suppress conflicts between users sharing a bot.
+        baserevid: opts.baseRevision,
       };
 
       if (opts.text !== undefined) {
@@ -581,29 +554,33 @@ export class ActionClient {
       }
 
       return this.request<{
-        edit: { result: string; pageid: number; title: string; newrevid?: number; newtimestamp?: string; nochange?: string };
+        edit: { result: string; pageid: number; title: string; newrevid?: number; newtimestamp?: string; nochange?: boolean; captcha?: unknown; info?: string };
       }>('POST', this.writeParams(params));
     });
 
-    return {
-      ...response.edit,
-      nochange: response.edit.nochange !== undefined,
-    };
+    if (!response?.edit?.result) {
+      throw MediaWikiApiError.uncertainWrite(this.wikiName, 'POST action=edit', 'No confirmation');
+    }
+    if (response.edit.result !== 'Success') {
+      const detail = response.edit.captcha ? 'CAPTCHA required' : response.edit.info ?? response.edit.result;
+      throw new MediaWikiApiError(`Edit failed. ${detail}`, this.wikiName, 'POST action=edit');
+    }
+    return { ...response.edit, nochange: response.edit.nochange !== undefined };
   }
 
-  async getPageContent(title: string): Promise<{ content: string; timestamp: string } | null> {
+  async getPageContent(title: string): Promise<{ content: string; revision: number } | null> {
     const response = await this.request<{
       query: {
         pages: Array<{
           missing?: boolean;
-          revisions?: Array<{ content: string; timestamp: string }>;
+          revisions?: Array<{ revid: number; content?: string; slots?: { main?: { content?: string } } }>;
         }>;
       };
     }>('GET', {
       action: 'query',
       titles: title,
       prop: 'revisions',
-      rvprop: 'content|timestamp',
+      rvprop: 'content|ids',
       rvslots: 'main',
       rvlimit: 1,
     });
@@ -614,10 +591,23 @@ export class ActionClient {
     }
 
     const rev = page.revisions[0];
-    // formatversion=2 puts content directly; formatversion=1 nests in slots
-    const content = (rev as any).slots?.main?.content ?? (rev as any).content ?? rev.content;
-    const timestamp = rev.timestamp;
-    return { content, timestamp };
+    const content = rev.slots?.main?.content ?? rev.content;
+    if (typeof content !== 'string' || !Number.isSafeInteger(rev.revid) || rev.revid <= 0) {
+      throw new MediaWikiApiError('Page source or revision unavailable', this.wikiName, 'GET action=query');
+    }
+    return { content, revision: rev.revid };
+  }
+
+  private confirmedUpload(upload: UploadResult): UploadResult {
+    if (!upload?.result) {
+      throw MediaWikiApiError.uncertainWrite(this.wikiName, 'POST action=upload', 'No confirmation');
+    }
+    if (upload.result !== 'Success') {
+      const warnings = Object.keys(upload.warnings ?? {}).join(', ');
+      const detail = [upload.result, warnings].filter(Boolean).join(' — ');
+      throw new MediaWikiApiError(`Upload not confirmed. ${detail}`, this.wikiName, 'POST action=upload');
+    }
+    return upload;
   }
 
   async uploadFromUrl(
@@ -630,7 +620,7 @@ export class ActionClient {
       const token = await this.getCsrfToken();
 
       return this.request<{
-        upload: { result: string; filename: string };
+        upload: UploadResult;
       }>('POST', this.writeParams({
         action: 'upload',
         filename,
@@ -641,7 +631,7 @@ export class ActionClient {
       }));
     });
 
-    return response.upload;
+    return this.confirmedUpload(response?.upload);
   }
 
   async uploadFile(
@@ -664,11 +654,11 @@ export class ActionClient {
       form.append('file', fileContent, { filename });
 
       return this.request<{
-        upload: { result: string; filename: string };
+        upload: UploadResult;
       }>('POST', this.writeParams({}), form);
     });
 
-    return response.upload;
+    return this.confirmedUpload(response?.upload);
   }
 
   /** Report who the current session is authenticated as (anon=true if nobody). */
