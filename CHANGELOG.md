@@ -6,6 +6,15 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [2.7.1] - 2026-12-26
+
+### Fixed
+- Pass the revision you reviewed as `base_revision` to `update-page` to detect conflicting edits. Diff edits also check the source revision used to apply the patch.
+- Stop automatically retrying writes when the wiki may have saved the change. Check the page, history or file before retrying.
+
+### Changed
+- Update the MCP SDK, Axios, jose, form-data, Hono and development dependencies.
+
 ## [2.7.0] - 2026-12-03
 
 ### Added
@@ -208,6 +217,8 @@ semantic versioning.
   APIs, with bot-password auth, stdio and streamable-HTTP transports, search,
   categories, page history, files, and link tools.
 
+[Unreleased]: https://github.com/ttpears/mediawiki-mcp/compare/v2.7.1...HEAD
+[2.7.1]: https://github.com/ttpears/mediawiki-mcp/releases/tag/v2.7.1
 [2.5.1]: https://github.com/ttpears/mediawiki-mcp/releases/tag/v2.5.1
 [2.5.0]: https://github.com/ttpears/mediawiki-mcp/releases/tag/v2.5.0
 [2.4.0]: https://github.com/ttpears/mediawiki-mcp/releases/tag/v2.4.0
